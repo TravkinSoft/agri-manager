@@ -89,6 +89,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/platform/catalogs/machine-yard/agricultural-machinery", labelKey: "agricultural_machinery", code: "MCH-01" },
       { href: "/platform/catalogs/machine-yard/implements", labelKey: "implements", code: "MCH-02" },
+      { href: "/platform/catalogs/ag-parts", label: "СХ-запчасти" },
     ],
   },
   {
