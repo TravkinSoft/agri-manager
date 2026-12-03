@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { GlbdBinding } from "./glbd-binding";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,7 +13,7 @@ import type { MtmCatalogItem, MtmCatalogResponse, MtmProductOption } from "@/lib
 
 const PAGE_SIZE = 25;
 
-export function MtmCatalogWorkspace({ companyId }: { companyId: string }) {
+export function MtmCatalogWorkspace({ companyId, partId }: { companyId: string; partId?: string }) {
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [refresh, setRefresh] = useState(0);
@@ -95,6 +96,10 @@ export function MtmCatalogWorkspace({ companyId }: { companyId: string }) {
 
   return <div className="mx-auto max-w-7xl space-y-4 pb-8">
     <header className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-xl font-semibold">МТМ</h1><p className="text-sm text-muted-foreground">Запчасти, расходники и применяемость</p></div><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={loading} onClick={() => setRefresh((value) => value + 1)}>Обновить каталог</Button>{catalog?.can_edit ? <Button type="button" variant="outline" disabled={saving} onClick={() => setPickingProduct(true)}>Добавить из каталога Flow</Button> : null}</div></header>
+    {partId && <GlbdBinding key={partId} companyId={companyId} partId={partId}
+      item={selected} blocked={dirty || saving || !catalog?.can_edit} onBusy={setSaving}
+      onBound={(item) => { setSelected(item); setRefresh((value) => value + 1); }} />}
+    {selected?.glbd_ag_part_id && <p className="break-all text-sm">Связанная карточка ГЛБД: {selected.glbd_ag_part_id} · версия {selected.glbd_ag_part_revision}</p>}
     <div className="grid gap-3 lg:grid-cols-2">
       <label htmlFor="mtm-search" className="space-y-1 text-sm"><span>Поиск по названию, номеру или коду</span><Input id="mtm-search" maxLength={200} value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); setLoading(true); }} placeholder="Название или полный номер…" /></label>
       <form onSubmit={lookupScan} className="space-y-1"><label htmlFor="mtm-scan" className="text-sm">Сканер / точный штрихкод</label><div className="flex gap-2"><Input id="mtm-scan" disabled={saving} ref={scanInput} value={scan} onChange={(event) => setScan(event.target.value)} autoComplete="off" placeholder="Отсканируйте и нажмите Enter" /><Button type="submit" variant="outline" disabled={saving}>{scanning ? "Поиск…" : "Найти"}</Button></div></form>

@@ -40,3 +40,18 @@ export function getMtmModels(query: PageQuery & { kind: MtmModelKind }, signal?:
 export function saveMtmItem(productId: string, body: MtmSaveRequest, signal?: AbortSignal) {
   return request<{ item: MtmCatalogItem }>(`/api/mtm/catalog/${encodeURIComponent(productId)}`, { method: "PUT", body: JSON.stringify(body), signal });
 }
+
+export type GlbdPart = { id: string; name: string; article: string | null; revision: number };
+
+export function getGlbdPart(companyId: string, partId: string, signal: AbortSignal) {
+  const query = new URLSearchParams({ companyId, partId });
+  return request<GlbdPart>(`/api/mtm/glbd-binding?${query}`, { signal });
+}
+
+export function bindGlbdPart(companyId: string, part: GlbdPart, item: MtmCatalogItem) {
+  return request<{ item: MtmCatalogItem }>("/api/mtm/glbd-binding", {
+    method: "POST",
+    body: JSON.stringify({ companyId, productId: item.product_id, partId: part.id,
+      sourceRevision: part.revision, catalogRevision: item.revision }),
+  });
+}

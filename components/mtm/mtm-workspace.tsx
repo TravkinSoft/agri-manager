@@ -5,7 +5,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MtmCatalogWorkspace } from "./catalog-workspace";
 import { MtmStockWorkspace } from "./stock-workspace";
 
-export function MtmWorkspace({ companyId, actorId }: { companyId: string; actorId: string }) {
+export function MtmWorkspace({ companyId, actorId, partId }: { companyId: string; actorId: string; partId?: string }) {
   const [tab, setTab] = useState("catalog");
   const [stockVisited, setStockVisited] = useState(false);
   return <Tabs value={tab} onValueChange={(value) => { setTab(value); if (value === "stock") setStockVisited(true); }} className="space-y-3">
@@ -15,7 +15,7 @@ export function MtmWorkspace({ companyId, actorId }: { companyId: string; actorI
     </TabsList>
     {/* Keep catalogue drafts intact when switching to warehouse operations. */}
     <TabsContent forceMount value="catalog" className="data-[state=inactive]:hidden">
-      <MtmCatalogWorkspace companyId={companyId} />
+      <MtmCatalogWorkspace companyId={companyId} partId={partId} />
     </TabsContent>
     <TabsContent forceMount value="stock" className="data-[state=inactive]:hidden">
       {stockVisited ? <MtmStockWorkspace companyId={companyId} actorId={actorId} /> : null}

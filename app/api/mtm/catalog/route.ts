@@ -10,6 +10,6 @@ export async function GET(request: NextRequest) {
       p_company_id: companyId, p_offset: page.offset, p_limit: page.limit, p_search: page.search, p_barcode: page.barcode,
     });
     if (error) return mtmError(error);
-    return NextResponse.json({ ...data, can_edit: canEdit }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ ...data, can_edit: canEdit && data?.pilot_company === true }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return mtmError(error); }
 }

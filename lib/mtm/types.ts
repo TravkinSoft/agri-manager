@@ -39,6 +39,8 @@ export interface MtmCatalogItem extends MtmMetadataInput {
   revision: number;
   updated_at: string;
   updated_by: string;
+  glbd_ag_part_id?: string | null;
+  glbd_ag_part_revision?: number | null;
   product: MtmProductOption;
 }
 

@@ -52,7 +52,7 @@ export function MtmOptionPicker({ companyId, kind, onPick, onClose }: {
         {items.length === 0 ? <p className="text-sm text-muted-foreground">Совпадений нет. Попробуйте другое название.</p> : <ul className="divide-y">
           {items.map((item) => <li key={item.id}><button type="button" className="w-full rounded-sm px-2 py-3 text-left hover:bg-accent focus-visible:outline focus-visible:outline-2" onClick={() => onPick(item)}>
             <span className="block break-words font-medium">{item.name}</span>
-            {"base_uom" in item ? <span className="text-xs text-muted-foreground">Единица: {item.base_uom || "не задана"}</span> : null}
+            {"base_uom" in item ? <span className="text-xs text-muted-foreground">Единица: {item.base_uom || "не задана"} · ID {item.id}</span> : null}
           </button></li>)}
         </ul>}
         <div className="flex items-center justify-between gap-2 text-xs">
