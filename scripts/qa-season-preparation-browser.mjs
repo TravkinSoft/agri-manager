@@ -1,13 +1,15 @@
+// Use next build + next start for this test so the static crop-structure route matches production.
 // Start Next locally with NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:3185 and a synthetic anon key.
 // The browser routes only loopback traffic. Auth/REST are fixtures; draft RPCs execute the real SQL in PostgreSQL.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { a, b, agronomist, other, admin, wheat, grass, asUser, fixture, year } from "./qa-season-preparation.mjs";
+import { a, b, agronomist, other, admin, field, wheat, grass, asUser, fixture, year } from "./qa-season-preparation.mjs";
 
 const { chromium } = await import(process.env.AGRONOM_PLAYWRIGHT_MODULE || "playwright");
 const app = "http://127.0.0.1:3184";
 const rest = "http://127.0.0.1:3185";
 const db = await fixture();
+await db.query("update fields set area=321 where id=$1", [field]);
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, headless: true });
 const accounts = new Map([
   ["agronomist@example.test", { id: agronomist, company_id: a, role: "agronomist" }],
@@ -37,6 +39,18 @@ async function login(email, prepare = true) {
       if (url.pathname === "/api/auth/actor" && session) return respond({ actor: {
         id: session.profile.id, role: session.profile.role, companyId: session.profile.company_id,
       } });
+      if (url.pathname === "/api/crop-structure/bootstrap" && session) {
+        const farm = session.profile.company_id;
+        if (url.searchParams.get("companyId") !== farm) return respond({error:"Denied"},403);
+        const select = async sql => (await db.query(sql,[farm])).rows;
+        const seasons = await select("select * from seasons where company_id=$1 and not archived order by year desc");
+        return respond({
+          companyId: farm, seasons, activeSeasonId: seasons[0]?.id,
+          fields: await select("select id, name, area::float8 as area, notes from fields where company_id=$1 and not archived"),
+          crops: await select("select * from crops where company_id=$1 or company_id is null"),
+          cropStructure: await select("select cs.*, cs.area::float8 as area from crop_structure cs join seasons s on s.id=cs.season_id where cs.company_id=$1 and not s.archived"),
+        });
+      }
       return respond({error:"Unavailable in isolated agriculture fixture"},503);
     }
     if (url.pathname === "/auth/v1/token") {
@@ -93,13 +107,58 @@ async function login(email, prepare = true) {
   if (!prepare) return {context,page};
   await page.getByRole("link",{name:"Подготовить сезон "+year}).click();
   await page.waitForURL(app+"/crop-structure?prepare="+year);
-  try {
-    await page.getByLabel("Поле",{exact:true}).waitFor({timeout:12000});
-  } catch (error) {
-    console.error("Fixture screen:", page.url(), (await page.locator("body").innerText()).slice(-2200));
-    throw error;
-  }
+  await expectDraft(page);
   return {context,page};
+}
+
+async function expectDraft(page) {
+  await page.getByRole("heading",{name:"Черновик сезона "+year,exact:true}).waitFor();
+  await page.getByLabel("Поле",{exact:true}).waitFor();
+  assert.equal(await page.getByRole("link",{name:"Подготовить сезон "+year}).count(),0);
+  assert.equal(await page.getByTestId("crop-field-workspace").count(),0);
+}
+
+async function verifyNavigation() {
+  const {page, context} = await login("agronomist@example.test",false);
+  await page.setViewportSize({width:1440, height:900});
+  const link = page.getByRole("link",{name:"Подготовить сезон "+year});
+  const draftUrl = app+"/crop-structure?prepare="+year;
+  const sourceArea = page.getByTestId("crop-field-workspace").getByText("321 га · сезон "+(year-1),{exact:true});
+  await link.click();
+  await expectDraft(page);
+  await page.goBack();
+  await page.waitForURL(app+"/dashboard");
+  await link.waitFor();
+  await page.goto(app+"/crop-structure");
+  await sourceArea.waitFor();
+  await link.click();
+  await page.waitForURL(draftUrl);
+  await expectDraft(page);
+  await page.goBack();
+  await sourceArea.waitFor();
+  await page.goForward();
+  await expectDraft(page);
+  await page.reload();
+  await expectDraft(page);
+  await page.goto(draftUrl);
+  await expectDraft(page);
+  await page.getByText("Запланировано 0 из 321 га",{exact:true}).waitFor();
+  assert.equal(await page.getByRole("group",{name:/^Участок \d+$/}).count(),0);
+  await page.getByText(/Люцерна · 20 га/).waitFor();
+  await page.getByText(/Пшеница · 60 га/).waitFor();
+
+  const openRpc = "**/rest/v1/rpc/open_season_preparation";
+  await page.route(openRpc, route => route.request().method() === "POST"
+    ? route.fulfill({status:503,json:{message:"План временно недоступен"},headers:{"access-control-allow-origin":app}})
+    : route.fallback());
+  await page.reload();
+  await page.getByRole("alert").filter({hasText:"Не удалось открыть черновик сезона "+year}).waitFor();
+  assert.equal(await link.count(),0);
+  assert.equal(await page.getByTestId("crop-field-workspace").count(),0);
+  await page.unroute(openRpc);
+  await page.getByRole("button",{name:"Повторить"}).click();
+  await expectDraft(page);
+  await context.close();
 }
 
 async function sourceReport(page) {
@@ -115,9 +174,10 @@ async function sourceReport(page) {
 try {
   const observer = await login("admin@example.test",false);
   const before = await sourceReport(observer.page);
+  await verifyNavigation();
   const {context,page} = await login("agronomist@example.test");
   assert.equal(await page.getByLabel("Поле",{exact:true}).locator("option").count(),1);
-  assert.ok(await page.getByText(/Площадь поля при подготовке: 100 га/).isVisible());
+  assert.ok(await page.getByText(/Площадь поля при подготовке: 321 га/).isVisible());
   assert.ok(await page.getByText(/Люцерна · 20 га/).isVisible());
   await page.getByLabel("Доступно в "+year+", га").fill("90");
   for (const [index,kind,crop,area] of [[1,"crop",wheat,50],[2,"fallow",null,20],[3,"perennial",grass,20]]) {
@@ -147,5 +207,5 @@ try {
   await second.context.close();
   assert.deepEqual(await sourceReport(observer.page),before);
   await observer.context.close();
-  console.log("PASS • login → dashboard → prepare → native crop-structure route, predecessors, 50+20+20, reload, second role reopens/deletes, second farm sees only its field, original season report identical in browser");
+  console.log("PASS • dashboard and 2026 structure clicks, direct URL, reload, back/forward, open error/retry, empty draft and predecessors, 50+20+20, saved draft across roles, farm isolation, original report identical");
 } finally { await browser.close(); await db.close(); }

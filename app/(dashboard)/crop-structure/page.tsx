@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Download, Edit3, FileText, LayoutGrid, Loader2, Map as MapIcon, Maximize2, Plus, RefreshCw, Search, Table2, X } from "lucide-react";
 import { FieldFormDialog } from "@/components/fields/field-form-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -415,8 +415,15 @@ const moveTabFocus = (event: React.KeyboardEvent<HTMLButtonElement>) => {
   tabs[nextIndex]?.click();
 };
 
-export default function CropStructurePage({ searchParams }: { searchParams: { prepare?: string | string[] } }) {
-  if (typeof searchParams.prepare === "string") return <SeasonPreparation harvestYear={searchParams.prepare} />;
+export default function CropStructurePage() {
+  return <Suspense fallback={<p role="status">Открываем структуру сева…</p>}><CropStructureRoute /></Suspense>;
+}
+
+function CropStructureRoute() {
+  const search = useSearchParams();
+  const years = search.getAll("prepare");
+  if (years.length > 1) return <p role="alert">В ссылке указан более чем один сезон.</p>;
+  if (years.length === 1) return <SeasonPreparation harvestYear={years[0]} />;
   return <CurrentCropStructure />;
 }
 
