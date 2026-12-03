@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -129,6 +130,7 @@ export default function AgParts() {
         <dl className="grid grid-cols-2 gap-2">{fields.map(k=><div key={k}><dt className="text-sm text-muted-foreground">{labels[k]}</dt><dd>{card[k]||"Не указано"}</dd></div>)}
           {card.candidate && <div><dt className="text-sm text-muted-foreground">Маркировка на проверку</dt><dd>{card.candidate}</dd></div>}
           {card.barcode && <div><dt>Штрихкод</dt><dd>{card.barcode}</dd></div>}</dl><Button onClick={()=>setEditing(true)}>Редактировать</Button>
+        <Button asChild variant="outline"><Link href={`/mtm?glbdPart=${encodeURIComponent(card.id)}`}>Связать со складским товаром МТМ</Link></Button>
       </div>)}
     </DialogContent></Dialog>
   </main>;
