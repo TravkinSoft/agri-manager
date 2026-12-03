@@ -84,7 +84,7 @@ export async function fixture() {
     assert.ok(start >= 0 && end > start, name);
     await db.exec(source.slice(start, end + 4));
   }
-  const migration = new URL("../supabase/migrations/20261203193643_season_preparation_drafts.sql", import.meta.url);
+  const migration = new URL("../supabase/migrations/20261203223230_season_preparation_drafts.sql", import.meta.url);
   await db.exec(await readFile(migration, "utf8"));
   return db;
 }
