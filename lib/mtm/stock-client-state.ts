@@ -12,15 +12,16 @@ export interface MtmPendingStorage {
   removeItem(key: string): void;
 }
 
+const DATABASE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function mtmPendingStorageKey(actorId: string, companyId: string) {
-  if (!UUID.test(actorId) || !UUID.test(companyId)) throw new Error("Не удалось определить владельца незавершённой операции.");
+  if (!DATABASE_UUID.test(actorId) || !DATABASE_UUID.test(companyId)) throw new Error("Не удалось определить владельца незавершённой операции.");
   return `mtm-pending-v1:${actorId}:${companyId}`;
 }
 
 export function createMtmPendingRequest(payload: { companyId: string }, key: string, now = new Date().toISOString()): MtmPendingRequest {
-  if (!UUID.test(key) || !UUID.test(payload.companyId)) throw new Error("Некорректный идентификатор операции.");
+  if (!UUID.test(key) || !DATABASE_UUID.test(payload.companyId)) throw new Error("Некорректный идентификатор операции.");
   // Store bytes, not a mutable form object, so retries cannot silently change meaning.
   return Object.freeze({ version: 1 as const, key, body: JSON.stringify(payload), createdAt: now });
 }

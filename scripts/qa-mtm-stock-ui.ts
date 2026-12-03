@@ -7,7 +7,7 @@ import type { MtmPendingRequest } from "../lib/mtm/stock-client-state";
 import type * as StockService from "../lib/services/mtm-stock";
 import { normalizeMtmQuantity } from "../lib/mtm/stock-validation";
 
-const company = "10000000-0000-4000-8000-000000000001";
+const company = "10000000-0000-0000-0000-000000000001";
 const actor = "20000000-0000-4000-8000-000000000001";
 const requestId = "30000000-0000-4000-8000-000000000001";
 const productId = "40000000-0000-4000-8000-000000000001";
