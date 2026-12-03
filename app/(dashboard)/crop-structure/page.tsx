@@ -23,6 +23,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { OperationFormDialog } from "@/components/operations/operation-form-dialog";
 import { SpecialistOperationPlan } from "@/components/operations/specialist-operation-plan";
+import { SeasonPreparation } from "@/components/crop-structure/season-preparation";
+import { PrepareSeasonLink } from "@/components/crop-structure/prepare-season-link";
 import { CatalogIdentityCombobox } from "@/components/crop-structure/catalog-identity-combobox";
 import { FieldHarvestLive } from "@/components/crop-structure/field-harvest-live";
 import { fieldSearchRank } from "@/lib/fields/search-rank";
@@ -413,7 +415,12 @@ const moveTabFocus = (event: React.KeyboardEvent<HTMLButtonElement>) => {
   tabs[nextIndex]?.click();
 };
 
-export default function CropStructurePage() {
+export default function CropStructurePage({ searchParams }: { searchParams: { prepare?: string | string[] } }) {
+  if (typeof searchParams.prepare === "string") return <SeasonPreparation harvestYear={searchParams.prepare} />;
+  return <CurrentCropStructure />;
+}
+
+function CurrentCropStructure() {
   const router = useRouter();
   const { toast } = useToast();
   const { profile, loading: authLoading } = useAuth();
@@ -3413,6 +3420,7 @@ export default function CropStructurePage() {
   return (
     <div className="space-y-4">
 
+      {(profile?.role === "agronomist" || profile?.role === "company_admin") && <PrepareSeasonLink />}
       {season && !canEditSelectedSeason && canEditStructure ? (
         <div className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-800">
           Сезон {season.year} доступен только для чтения. Редактирование возможно только в текущем открытом сезоне.

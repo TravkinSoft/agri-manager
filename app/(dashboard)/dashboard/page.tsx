@@ -23,12 +23,16 @@ import { useAuth } from "@/lib/contexts/auth-context";
 import { useLanguage } from "@/lib/contexts/language-context";
 import { getInventoryBalances, getInventoryTransactions, getWarehouses } from "@/lib/services/warehouses";
 import { localizeOperationType } from "@/lib/i18n/helpers";
+import { PrepareSeasonLink } from "@/components/crop-structure/prepare-season-link";
 import { HarvestDashboard } from "@/components/dashboard/harvest-dashboard";
 
 export default function DashboardPage() {
   const { profile, loading } = useAuth();
   if (loading) return <div className="tf-estate-document flex min-h-40 items-center justify-center gap-2 p-6 text-sm text-muted-foreground" role="status" aria-live="polite"><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Загружаем панель…</div>;
-  if (["agronomist", "director", "accountant", "legal_operator", "company_admin", "global_admin"].includes(String(profile?.role || ""))) return <HarvestDashboard />;
+  if (profile?.role === "agronomist" || profile?.role === "company_admin") {
+    return <><PrepareSeasonLink /><HarvestDashboard /></>;
+  }
+  if (["director", "accountant", "legal_operator", "global_admin"].includes(String(profile?.role || ""))) return <HarvestDashboard />;
   return <LegacyDashboard />;
 }
 

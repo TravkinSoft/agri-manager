@@ -1,0 +1,150 @@
+// Start Next locally with NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:3185 and a synthetic anon key.
+// The browser routes only loopback traffic. Auth/REST are fixtures; draft RPCs execute the real SQL in PostgreSQL.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { a, b, agronomist, other, admin, wheat, grass, asUser, fixture, year } from "./qa-season-preparation.mjs";
+
+const { chromium } = await import(process.env.AGRONOM_PLAYWRIGHT_MODULE || "playwright");
+const app = "http://127.0.0.1:3184";
+const rest = "http://127.0.0.1:3185";
+const db = await fixture();
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, headless: true });
+const accounts = new Map([
+  ["agronomist@example.test", { id: agronomist, company_id: a, role: "agronomist" }],
+  ["admin@example.test", { id: admin, company_id: a, role: "company_admin" }],
+  ["other@example.test", { id: other, company_id: b, role: "agronomist" }],
+]);
+const sessions = new Map();
+async function login(email, prepare = true) {
+  const context = await browser.newContext({
+    serviceWorkers: "block",
+    viewport: email.startsWith("agronomist@") ? {width: 390, height: 844} : {width: 1280, height: 860},
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(45000);
+  page.on("pageerror", error => console.error("Browser:", error.message));
+  await context.route("**/*", async route => {
+    const req = route.request(), url = new URL(req.url());
+    const respond = (value, status = 200) => route.fulfill({ status, json: value, headers: {
+      "access-control-allow-origin": app,
+      "access-control-allow-headers": "*", "access-control-allow-methods": "GET,POST,PUT,OPTIONS",
+    } });
+    if (url.origin === app && !url.pathname.startsWith("/api/")) return route.continue();
+    if (url.origin !== app && url.origin !== rest) return route.abort();
+    if (req.method() === "OPTIONS") return respond({});
+    const session = sessions.get((req.headers().authorization || "").replace(/^Bearer /, ""));
+    if (url.origin === app) {
+      if (url.pathname === "/api/auth/actor" && session) return respond({ actor: {
+        id: session.profile.id, role: session.profile.role, companyId: session.profile.company_id,
+      } });
+      return respond({error:"Unavailable in isolated agriculture fixture"},503);
+    }
+    if (url.pathname === "/auth/v1/token") {
+      const body = req.postDataJSON(), profile = accounts.get(body.email);
+      if (!profile || body.password !== "local-fixture") return respond({ message: "Denied" },403);
+      const user = { id: profile.id, email: body.email, aud: "authenticated", role: "authenticated",
+        app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() };
+      const expiry = Math.floor(Date.now()/1000)+3600;
+      const token = [ {alg:"HS256"}, {sub:user.id,exp:expiry}, randomUUID() ]
+        .map(payload => Buffer.from(JSON.stringify(payload)).toString("base64url")).join(".");
+      sessions.set(token, {profile,user});
+      return respond({access_token:token, token_type:"bearer", expires_in:3600, expires_at:expiry, refresh_token:randomUUID(), user});
+    }
+    if (url.pathname === "/auth/v1/user" && session) return respond(session.user);
+    if (url.pathname === "/rest/v1/profiles" && session) {
+      const item = {...session.profile, status:"active", email:session.user.email, full_name:"QA"};
+      return respond(req.headers().accept?.includes("vnd.pgrst.object") ? item : [item]);
+    }
+    if (session && url.pathname === "/rest/v1/seasons") {
+      const query = await db.query("select * from seasons where company_id=$1 and not archived order by year desc", [session.profile.company_id]);
+      return respond(query.rows);
+    }
+    if (session && url.pathname === "/rest/v1/crop_structure") {
+      const selected = url.searchParams.get("season_id")?.replace(/^eq\./,"");
+      if (!selected) return respond([]);
+      const query = await db.query(`select cs.*, to_jsonb(c) as crops from crop_structure cs
+        left join crops c on c.id=cs.crop_id where cs.company_id=$1 and cs.season_id=$2 and not cs.archived`,
+        [session.profile.company_id,selected]);
+      return respond(query.rows);
+    }
+    if (session && url.pathname === "/rest/v1/rpc/season_operation_summary") {
+      const p = req.postDataJSON();
+      return respond(await asUser(db,session.profile.id,"select operation_type,total_records,last_date::text from season_operation_summary($1,$2)",[p.p_season_id,p.p_company_id]));
+    }
+    if (url.pathname.endsWith("/rpc/open_season_preparation") || url.pathname.endsWith("/rpc/save_season_preparation_field")) {
+      if (!session) return respond({message:"Sign in required"},401);
+      const p = req.postDataJSON();
+      const open = url.pathname.endsWith("/rpc/open_season_preparation");
+      try {
+        const rows = await asUser(db,session.profile.id,open ? "select open_season_preparation($1,$2) as value"
+          : "select save_season_preparation_field($1,$2,$3,$4,$5,$6) as value",
+          open ? [p.p_year,p.p_company_id] : [p.p_year,p.p_company_id,p.p_field_id,p.p_revision,p.p_available_area,JSON.stringify(p.p_rows)]);
+        return respond(rows[0].value);
+      } catch(err) { console.error("Fixture RPC:", err.message); return respond({message:err.message,code:err.code},400); }
+    }
+    return respond([]);
+  });
+  await page.goto(app + "/auth/login");
+  await page.locator('input[type="email"]').fill(email);
+  await page.locator('input[type="password"]').fill("local-fixture");
+  await page.getByRole("button",{name:"Войти",exact:true}).click();
+  await page.waitForURL(app+"/dashboard");
+  if (!prepare) return {context,page};
+  await page.getByRole("link",{name:"Подготовить сезон "+year}).click();
+  await page.waitForURL(app+"/crop-structure?prepare="+year);
+  try {
+    await page.getByLabel("Поле",{exact:true}).waitFor({timeout:12000});
+  } catch (error) {
+    console.error("Fixture screen:", page.url(), (await page.locator("body").innerText()).slice(-2200));
+    throw error;
+  }
+  return {context,page};
+}
+
+async function sourceReport(page) {
+  await page.goto(app+"/analytics");
+  await page.getByRole("cell",{name:"Люцерна",exact:true}).waitFor();
+  await page.getByRole("cell",{name:"Подготовка",exact:true}).waitFor();
+  const tables = await page.locator("main table").allTextContents();
+  assert.ok(tables.some(text => text.includes("Пшеница") && text.includes("60")));
+  assert.ok(tables.every(text => !text.includes("Спорная") && !text.includes("Без сезона")));
+  return tables;
+}
+
+try {
+  const observer = await login("admin@example.test",false);
+  const before = await sourceReport(observer.page);
+  const {context,page} = await login("agronomist@example.test");
+  assert.equal(await page.getByLabel("Поле",{exact:true}).locator("option").count(),1);
+  assert.ok(await page.getByText(/Площадь поля при подготовке: 100 га/).isVisible());
+  assert.ok(await page.getByText(/Люцерна · 20 га/).isVisible());
+  await page.getByLabel("Доступно в "+year+", га").fill("90");
+  for (const [index,kind,crop,area] of [[1,"crop",wheat,50],[2,"fallow",null,20],[3,"perennial",grass,20]]) {
+    await page.getByRole("button",{name:"Добавить участок"}).click();
+    const section = page.getByRole("group",{name:"Участок "+index,exact:true});
+    await section.getByLabel("Использование").selectOption(kind);
+    if (crop) await section.getByLabel("Культура",{exact:true}).selectOption(crop);
+    await section.getByLabel("Площадь, га",{exact:true}).fill(String(area));
+  }
+  await page.getByRole("button",{name:"Сохранить черновик"}).click();
+  await page.getByText("Черновик сохранён",{exact:true}).waitFor();
+  await page.reload();
+  await page.getByText("Запланировано 90 из 90 га",{exact:true}).waitFor();
+  await context.close();
+  const shared = await login("admin@example.test");
+  await shared.page.getByText("Запланировано 90 из 90 га",{exact:true}).waitFor();
+  const row = shared.page.getByRole("group",{name:"Участок 2",exact:true});
+  await row.getByRole("button",{name:"Удалить участок"}).click();
+  await shared.page.getByRole("button",{name:"Сохранить черновик"}).click();
+  await shared.page.getByText("Черновик сохранён",{exact:true}).waitFor();
+  await shared.page.reload();
+  await shared.page.getByText("Запланировано 70 из 90 га",{exact:true}).waitFor();
+  await shared.context.close();
+  const second = await login("other@example.test");
+  await second.page.getByText("Запланировано 0 из 24 га",{exact:true}).waitFor();
+  assert.equal(await second.page.getByLabel("Поле",{exact:true}).locator("option").allTextContents().then(x=>x.join()),"Южное");
+  await second.context.close();
+  assert.deepEqual(await sourceReport(observer.page),before);
+  await observer.context.close();
+  console.log("PASS • login → dashboard → prepare → native crop-structure route, predecessors, 50+20+20, reload, second role reopens/deletes, second farm sees only its field, original season report identical in browser");
+} finally { await browser.close(); await db.close(); }

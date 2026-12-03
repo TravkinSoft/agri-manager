@@ -83,7 +83,7 @@ export default function AnalyticsPage() {
         year: Number(row.year),
         archived: Boolean(row.archived),
       }));
-      const current = selectCurrentSeason(rows, 2026);
+      const current = selectCurrentSeason(rows, new Date().getFullYear());
       setSeasons(rows);
       setSelectedSeasonId(current?.id || "");
       if (!current) setState("no-season");
@@ -317,7 +317,7 @@ export default function AnalyticsPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>{t("Сводка остатков", "Қалдықтар жиыны", "Inventory Summary")}</CardTitle>
+              <CardTitle>{t("Текущие остатки хозяйства", "Шаруашылықтың ағымдағы қалдықтары", "Current farm inventory")}</CardTitle>
             </CardHeader>
             <CardContent>
               {inventorySummary.length === 0 ? (
