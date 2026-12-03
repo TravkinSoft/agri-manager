@@ -21,7 +21,8 @@ function load(file: string, dependencies: Record<string, unknown>) {
   return exports;
 }
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const company = id(1), foreign = id(2), warehouse = id(3), product = id(4), actorId = id(5), key = id(6);
+const company = "10000000-0000-0000-0000-000000000001";
+const foreign = id(2), warehouse = id(3), product = id(4), actorId = id(5), key = id(6);
 const body = { companyId: company, kind: "issue", warehouse_id: warehouse, product_id: product,
   quantity: "2", uom: "pcs", purpose: "Перчатки для общих работ", recipient_id: null,
   asset_kind: null, asset_id: null, task_id: null, original_issue_id: null };

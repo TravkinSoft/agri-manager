@@ -11,7 +11,6 @@ export async function mtmStockSession(request: NextRequest, requestedCompanyId: 
   const actor = await getServerActorFromSession(request, { skipCache: true });
   if (actor.isImpersonating) throw new SessionAuthError("МТМ недоступна в режиме просмотра от имени другого пользователя", 403);
   const companyId = resolveCompanyForActor(actor, requestedCompanyId);
-  if (!MTM_UUID.test(companyId)) throw new SessionAuthError("Выберите компанию", 400);
   const supabase = await getUserScopedClientFromRequest(request);
   const profile = await assertActorAccess({ supabase, actorUserId: actor.id, companyId, allowedRoles: [...(write ? MTM_STOCK_WRITE_ROLES : MTM_READ_ROLES)] });
   const role = parseCanonicalRole(profile.role);

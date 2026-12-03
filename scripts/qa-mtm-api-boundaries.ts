@@ -23,7 +23,8 @@ function loadModule(file: string, dependencies: Record<string, unknown>) {
   return result;
 }
 
-const company = "10000000-0000-4000-8000-000000000001";
+// Imported companies may use PostgreSQL UUIDs without RFC version/variant bits.
+const company = "10000000-0000-0000-0000-000000000001";
 const foreign = "10000000-0000-4000-8000-000000000002";
 const product = "30000000-0000-4000-8000-000000000001";
 class SessionAuthError extends Error { constructor(message: string, public status = 401) { super(message); } }
