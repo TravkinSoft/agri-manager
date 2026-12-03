@@ -183,27 +183,3 @@ revoke all on function public.open_season_preparation(integer,uuid),
   public.save_season_preparation_field(integer,uuid,uuid,integer,numeric,jsonb) from public, anon;
 grant execute on function public.open_season_preparation(integer,uuid),
   public.save_season_preparation_field(integer,uuid,uuid,integer,numeric,jsonb) to authenticated;
-
-
--- A whole-field operation carries its harvest season in operation_config.
--- A structure-linked operation must agree with any explicit season markers.
-create function public.season_operation_summary(p_season_id uuid, p_company_id uuid)
-returns table(operation_type text, total_records bigint, last_date date)
-language sql stable security invoker set search_path = '' as $$
-  select coalesce(o.operation_type, 'Без типа'), count(*), max(o.date)::date
-  from public.seasons s
-  join public.operations o on o.company_id = s.company_id and not o.archived
-  left join public.crop_structure cs on cs.id = o.crop_structure_id and cs.company_id = s.company_id
-  cross join lateral (select nullif(o.operation_config->>'season_id','') as configured,
-    nullif(o.operation_config#>>'{operation_params,season_id}','') as scoped) markers
-  where s.id = p_season_id and s.company_id = p_company_id
-    and p_company_id = (select public.get_user_company_id())
-    and (o.crop_structure_id is null or cs.season_id = s.id)
-    and (markers.configured is null or markers.configured = s.id::text)
-    and (markers.scoped is null or markers.scoped = s.id::text)
-    and (cs.season_id = s.id or markers.configured = s.id::text or markers.scoped = s.id::text)
-  group by coalesce(o.operation_type, 'Без типа')
-  order by count(*) desc, coalesce(o.operation_type, 'Без типа');
-$$;
-revoke all on function public.season_operation_summary(uuid,uuid) from public, anon;
-grant execute on function public.season_operation_summary(uuid,uuid) to authenticated;

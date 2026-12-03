@@ -104,8 +104,13 @@ async function run() {
   const save = async (rows, rev, area = 90, actor = agronomist, farm = a, fieldId = field) =>
     (await asUser(db, actor, "select save_season_preparation_field($1,$2,$3,$4,$5,$6) as rev",
       [year,farm,fieldId,rev,area,JSON.stringify(rows)]))[0].rev;
-  const report = id => asUser(db, agronomist,
-    "select operation_type,total_records::int,last_date::text from season_operation_summary($1,$2)",[id,a]);
+  // Same membership as the published report: matching structure or matching field.
+  const report = id => asUser(db, agronomist, `
+    select o.operation_type, count(*)::int as total_records, max(o.date)::text as last_date
+    from operations o where o.company_id=$2 and not o.archived and exists (
+      select from crop_structure cs where cs.company_id=$2 and cs.season_id=$1 and not cs.archived
+        and (cs.id=o.crop_structure_id or cs.field_id=o.field_id))
+    group by o.operation_type order by o.operation_type`, [id,a]);
   async function snapshot() {
     const tables = ["fields","seasons","crop_structure","operations","field_material_consumptions","tickets","operation_costs","field_boundaries","crops"];
     const rows = {};
@@ -114,8 +119,8 @@ async function run() {
   }
   try {
     const before = await snapshot();
-    assert.deepEqual(before.report.map(r => [r.operation_type,r.total_records]).sort(), [["Подготовка",1],["Уборка",1]]);
-    assert.deepEqual(before.earlierReport.map(r => [r.operation_type,r.total_records]), [["Уборка",1]]);
+    assert.equal(before.report.reduce((sum,row) => sum + row.total_records,0),5);
+    assert.deepEqual(before.earlierReport,before.report);
     const first = await open();
     assert.deepEqual(first.fields.map(f => [f.id,f.referenceArea,f.rows]), [[field,100,[]]]);
     assert.deepEqual(first.fields[0].perennials,[grass]);
@@ -156,7 +161,7 @@ async function run() {
     assert.deepEqual((await open()).fields[0].rows,planned);
     await db.query("insert into seasons values ($1,$2,$3,true)", [uuid(60),a,year]);
     await assert.rejects(save([],4,0), /Закрытый сезон/);
-    console.log("PASS • open/reopen, split 50+20+20, edit/delete/retry, stale edits, limits, tenant + role isolation, no changes to source records/geometry/facts/reports, explicit harvest season, closed year");
+    console.log("PASS • open/reopen, split 50+20+20, edit/delete/retry, stale edits, limits, tenant + role isolation, no changes to source records/geometry/facts/reports, published report preserved, closed year");
   } finally { await db.close(); }
 }
 

@@ -63,11 +63,25 @@ async function loadSeasonScope(seasonId: string, companyId: string) {
 export async function getSeasonSummary(seasonId: string): Promise<SeasonSummary> {
   const companyId = await requireAnalyticsCompanyId();
   const cropStructures = await loadSeasonScope(seasonId, companyId);
+  const cropStructureIds = cropStructures.map((row: any) => String(row.id));
   const fieldIds = Array.from(
     new Set(cropStructures.map((row: any) => String(row.field_id || "")).filter(Boolean))
   );
 
-  const operations = await loadOperationCounts(seasonId, companyId);
+  const { data: operations, error: operationError } = await supabase
+    .from("operations")
+    .select("id,crop_structure_id,field_id")
+    .eq("company_id", companyId)
+    .eq("archived", false);
+  if (operationError) throw new Error(operationError.message);
+
+  const structureSet = new Set(cropStructureIds);
+  const fieldSet = new Set(fieldIds);
+  const seasonOperations = (operations || []).filter(
+    (operation: any) =>
+      (operation.crop_structure_id && structureSet.has(String(operation.crop_structure_id))) ||
+      (operation.field_id && fieldSet.has(String(operation.field_id)))
+  );
   const landUseAreas = summarizeLandUseAreas(cropStructures);
 
   return {
@@ -78,7 +92,7 @@ export async function getSeasonSummary(seasonId: string): Promise<SeasonSummary>
       (sum: number, row: any) => sum + (row.land_use_type === "fallow" ? 0 : Number(row.expected_yield || 0)),
       0
     ),
-    totalOperations: operations.reduce((sum, row) => sum + row.totalRecords, 0),
+    totalOperations: seasonOperations.length,
   };
 }
 
@@ -156,21 +170,45 @@ export async function getCropStructureReport(
     .sort((left, right) => right.totalArea - left.totalArea);
 }
 
-async function loadOperationCounts(seasonId: string, companyId: string): Promise<OperationsSummary[]> {
-  const { data, error } = await supabase.rpc("season_operation_summary", {
-    p_season_id: seasonId,
-    p_company_id: companyId,
-  });
-  if (error) throw new Error(error.message);
-  return (data || []).map((row: { operation_type: string; total_records: number; last_date: string | null }) => ({
-    operationType: row.operation_type,
-    totalRecords: Number(row.total_records),
-    lastDate: row.last_date,
-  }));
-}
-
 export async function getOperationsSummary(seasonId: string): Promise<OperationsSummary[]> {
-  return loadOperationCounts(seasonId, await requireAnalyticsCompanyId());
+  const companyId = await requireAnalyticsCompanyId();
+  const cropStructures = await loadSeasonScope(seasonId, companyId);
+  const structureSet = new Set(cropStructures.map((row: any) => String(row.id)));
+  const fieldSet = new Set(cropStructures.map((row: any) => String(row.field_id || "")));
+
+  const { data, error } = await supabase
+    .from("operations")
+    .select("operation_type,date,crop_structure_id,field_id")
+    .eq("company_id", companyId)
+    .eq("archived", false)
+    .order("date", { ascending: false });
+  if (error) throw new Error(error.message);
+
+  const summaryMap = new Map<string, { count: number; lastDate: string | null }>();
+  for (const record of data || []) {
+    const row = record as any;
+    if (
+      !structureSet.has(String(row.crop_structure_id || "")) &&
+      !fieldSet.has(String(row.field_id || ""))
+    ) {
+      continue;
+    }
+    const operationType = String(row.operation_type || "Без типа");
+    const current = summaryMap.get(operationType) || { count: 0, lastDate: null };
+    current.count += 1;
+    if (row.date && (!current.lastDate || String(row.date) > current.lastDate)) {
+      current.lastDate = String(row.date);
+    }
+    summaryMap.set(operationType, current);
+  }
+
+  return Array.from(summaryMap.entries())
+    .map(([operationType, value]) => ({
+      operationType,
+      totalRecords: value.count,
+      lastDate: value.lastDate,
+    }))
+    .sort((left, right) => right.totalRecords - left.totalRecords);
 }
 
 export async function getInventorySummary(): Promise<InventorySummary[]> {

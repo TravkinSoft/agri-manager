@@ -67,9 +67,10 @@ async function login(email, prepare = true) {
         [session.profile.company_id,selected]);
       return respond(query.rows);
     }
-    if (session && url.pathname === "/rest/v1/rpc/season_operation_summary") {
-      const p = req.postDataJSON();
-      return respond(await asUser(db,session.profile.id,"select operation_type,total_records,last_date::text from season_operation_summary($1,$2)",[p.p_season_id,p.p_company_id]));
+    if (session && url.pathname === "/rest/v1/operations") {
+      const query = await db.query(`select id,operation_type,date::text,field_id,crop_structure_id
+        from operations where company_id=$1 and not archived order by date desc`, [session.profile.company_id]);
+      return respond(query.rows);
     }
     if (url.pathname.endsWith("/rpc/open_season_preparation") || url.pathname.endsWith("/rpc/save_season_preparation_field")) {
       if (!session) return respond({message:"Sign in required"},401);
@@ -107,7 +108,7 @@ async function sourceReport(page) {
   await page.getByRole("cell",{name:"Подготовка",exact:true}).waitFor();
   const tables = await page.locator("main table").allTextContents();
   assert.ok(tables.some(text => text.includes("Пшеница") && text.includes("60")));
-  assert.ok(tables.every(text => !text.includes("Спорная") && !text.includes("Без сезона")));
+  assert.ok(tables.some(text => text.includes("Без сезона")));
   return tables;
 }
 
