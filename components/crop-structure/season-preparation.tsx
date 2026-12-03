@@ -21,13 +21,20 @@ const hectares = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 4 });
 
 export function SeasonPreparation({ harvestYear }: { harvestYear: string }) {
   const { profile, loading } = useAuth();
-  if (loading) return <p role="status">Загружаем профиль…</p>;
-  if (!profile?.company_id || !["agronomist", "company_admin"].includes(profile.role)) {
-    return <p role="alert">Для подготовки сезона нужен доступ агронома или администратора хозяйства.</p>;
-  }
   if (!/^20\d\d$/.test(harvestYear)) return <p role="alert">Неизвестный сезон.</p>;
-  return <Preparation key={`${profile.id}/${profile.company_id}/${harvestYear}`}
-    year={Number(harvestYear)} company={profile.company_id} />;
+  let content;
+  if (loading) content = <p role="status">Загружаем профиль…</p>;
+  else if (!profile?.company_id || !["agronomist", "company_admin"].includes(profile.role)) {
+    content = <p role="alert">Для подготовки сезона нужен доступ агронома или администратора хозяйства.</p>;
+  } else {
+    content = <Preparation key={`${profile.id}/${profile.company_id}/${harvestYear}`}
+      year={Number(harvestYear)} company={profile.company_id} />;
+  }
+  return <section className="mx-auto max-w-4xl space-y-5">
+    <Link href="/crop-structure" className="text-sm underline">К структуре текущего сезона</Link>
+    <h1 className="text-2xl font-semibold">Черновик сезона {harvestYear}</h1>
+    {content}
+  </section>;
 }
 
 function Preparation({ year, company }: { year: number; company: string }) {
@@ -38,22 +45,35 @@ function Preparation({ year, company }: { year: number; company: string }) {
   const [dirty, setDirty] = useState(false);
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 12000);
     setError("");
-    void supabase.rpc("open_season_preparation", { p_year: year, p_company_id: company }).then(({ data, error }) => {
-      if (!active) return;
-      if (error) { setError(error.message); return; }
-      const value = data as Draft;
-      setDraft(value);
-      select(value.fields[0]?.id || "");
-    });
-    return () => { active = false; };
+    async function openDraft() {
+      try {
+        const { data, error } = await supabase.rpc("open_season_preparation", {
+          p_year: year, p_company_id: company,
+        }).abortSignal(controller.signal);
+        if (!active) return;
+        if (error) throw new Error(error.message);
+        const value = data as Draft | null;
+        if (value?.year !== year || !Array.isArray(value.fields) || !Array.isArray(value.crops)) {
+          throw new Error("Получены неполные данные плана.");
+        }
+        setDraft(value);
+        select(value.fields[0]?.id || "");
+      } catch (cause) {
+        if (active) setError(controller.signal.aborted ? "Истекло время ожидания." :
+          cause instanceof Error ? cause.message : "Проверьте соединение.");
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+    void openDraft();
+    return () => { active = false; window.clearTimeout(timeout); controller.abort(); };
   }, [company, year, attempt]);
   const field = draft?.fields.find(row => row.id === selected);
-  return <section className="mx-auto max-w-4xl space-y-5">
-    <Link href="/crop-structure" className="text-sm underline">К структуре текущего сезона</Link>
-    <h1 className="text-2xl font-semibold">Структура сева {year}</h1>
-    <p className="text-muted-foreground">Черновой план урожая {year}. Работы и списания оформляются отдельно.</p>
-    {error && <div role="alert">{error} <Button variant="outline" onClick={() => retry(attempt + 1)}>Повторить</Button></div>}
+  return <>
+    {error && <div role="alert">Не удалось открыть черновик сезона {year}. {error} <Button variant="outline" onClick={() => retry(attempt + 1)}>Повторить</Button></div>}
     {!draft && !error && <p role="status">Открываем план хозяйства…</p>}
     {draft && !draft.fields.length && <p>В хозяйстве нет действующих полей для планирования.</p>}
     {draft && field && <>
@@ -71,7 +91,7 @@ function Preparation({ year, company }: { year: number; company: string }) {
           setDraft(current => current && ({ ...current, fields: current.fields.map(f => f.id === updated.id ? updated : f) }));
         }} />
     </>}
-  </section>;
+  </>;
 }
 
 function FieldEditor({ field, crops, year, company, onDirty, onSaved }: {
