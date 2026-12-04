@@ -3,7 +3,7 @@
 // The browser routes only loopback traffic. Auth/REST are fixtures; draft RPCs execute the real SQL in PostgreSQL.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { a, b, agronomist, other, admin, field, wheat, grass, asUser, fixture, year } from "./qa-season-preparation.mjs";
+import { a, b, agronomist, other, admin, field, season, wheat, grass, asUser, fixture, year } from "./qa-season-preparation.mjs";
 
 const { chromium } = await import(process.env.AGRONOM_PLAYWRIGHT_MODULE || "playwright");
 const app = "http://127.0.0.1:3184";
@@ -161,14 +161,67 @@ async function verifyNavigation() {
   await context.close();
 }
 
-async function sourceReport(page) {
+async function sourceReport(page, wheatHectares = 60) {
   await page.goto(app+"/analytics");
   await page.getByRole("cell",{name:"Люцерна",exact:true}).waitFor();
   await page.getByRole("cell",{name:"Подготовка",exact:true}).waitFor();
   const tables = await page.locator("main table").allTextContents();
-  assert.ok(tables.some(text => text.includes("Пшеница") && text.includes("60")));
+  assert.ok(tables.some(text => text.includes("Пшеница") && text.includes(String(wheatHectares))));
   assert.ok(tables.some(text => text.includes("Без сезона")));
   return tables;
+}
+
+async function verifyFieldSelection(reportPage) {
+  const areas = [99,111,116];
+  const ids = areas.map(area => "99000000-0000-4000-8000-" + String(area).padStart(12,"0"));
+  for (const [i, area] of areas.entries()) {
+    await db.query("insert into fields values ($1,$2,$3,$4,$5,false)",
+      [ids[i],a,`9-${i+1}`,JSON.stringify({original_field_key:"9"}),area]);
+    await db.query("insert into crop_structure (id,company_id,field_id,season_id,area,crop_id,land_use_type,status,archived) values ($1,$2,$3,$4,$5,$6,'crop','harvested',false)",
+      [randomUUID(),a,ids[i],season,area,wheat]);
+  }
+  for (const [i, note] of ["Бригада Восток","Участок Южный"].entries()) {
+    await db.query("insert into fields values ($1,$2,$3,$4,35,false)", [randomUUID(),a,`10-${i+1}`,note]);
+  }
+  async function sourceSnapshot() {
+    const rows = {};
+    for (const table of ["seasons","fields","field_boundaries","crop_structure","operations","field_material_consumptions","tickets","operation_costs"]) {
+      rows[table] = (await db.query(`select * from ${table} order by 1`)).rows;
+    }
+    return rows;
+  }
+  const sourceBefore = await sourceSnapshot();
+  const wheatHectares = 60 + areas.reduce((sum, area) => sum + area, 0);
+  const reportBefore = await sourceReport(reportPage,wheatHectares);
+  const {page, context} = await login("agronomist@example.test");
+  const picker = page.getByRole("combobox",{name:"Поле",exact:true});
+  for (const [i, area] of areas.entries()) {
+    assert.equal(await picker.getByRole("option",{name:`9 · ${area} га`,exact:true}).getAttribute("value"),ids[i]);
+  }
+  for (const detail of ["Бригада Восток","Участок Южный"]) {
+    assert.equal(await picker.getByRole("option",{name:`10 · 35 га · ${detail}`,exact:true}).count(),1);
+  }
+  const draftRows = async () => (await db.query("select * from season_preparation.field_plans order by company_id,harvest_year,field_id")).rows;
+  const before = await draftRows();
+  const label = "9 · 116 га";
+  await picker.selectOption({label});
+  await page.getByText("Запланировано 0 из 116 га",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Добавить участок"}).click();
+  await page.getByLabel("Культура",{exact:true}).selectOption(wheat);
+  await page.getByLabel("Площадь, га",{exact:true}).fill("13");
+  await page.getByRole("button",{name:"Сохранить черновик"}).click();
+  await page.getByText("Черновик сохранён",{exact:true}).waitFor();
+  await page.reload();
+  await expectDraft(page);
+  await picker.selectOption({label});
+  await page.getByText("Запланировано 13 из 116 га",{exact:true}).waitFor();
+  const expected = before.map(row => row.field_id === ids[2] && row.company_id === a && row.harvest_year === year
+    ? {...row, revision:row.revision+1, allocations:[{kind:"crop",cropId:wheat,area:13}]} : row);
+  assert.deepEqual(await draftRows(),expected);
+  assert.deepEqual(await sourceSnapshot(),sourceBefore);
+  assert.deepEqual(await sourceReport(reportPage,wheatHectares),reportBefore);
+  await context.close();
+  console.log(`PASS • 9: 99/111/116 ha; 13 ha saved and reopened only on ${ids[2]}; equal-area descriptors distinguished; source records unchanged`);
 }
 
 try {
@@ -203,9 +256,10 @@ try {
   await shared.context.close();
   const second = await login("other@example.test");
   await second.page.getByText("Запланировано 0 из 24 га",{exact:true}).waitFor();
-  assert.equal(await second.page.getByLabel("Поле",{exact:true}).locator("option").allTextContents().then(x=>x.join()),"Южное");
+  assert.equal(await second.page.getByLabel("Поле",{exact:true}).locator("option").allTextContents().then(x=>x.join()),"Южное · 24 га");
   await second.context.close();
   assert.deepEqual(await sourceReport(observer.page),before);
+  await verifyFieldSelection(observer.page);
   await observer.context.close();
   console.log("PASS • dashboard and 2026 structure clicks, direct URL, reload, back/forward, open error/retry, empty draft and predecessors, 50+20+20, saved draft across roles, farm isolation, original report identical");
 } finally { await browser.close(); await db.close(); }

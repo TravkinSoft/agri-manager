@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/contexts/auth-context";
-import { getFieldDisplayName } from "@/lib/fields/display";
+import { getFieldDisplayName, getFieldMetadata, getFieldTechnicalKey } from "@/lib/fields/display";
 import { supabase } from "@/lib/supabase/client";
 
 type Crop = { id: string; name: string };
@@ -18,6 +18,30 @@ type Field = {
 };
 type Draft = { year: number; fields: Field[]; crops: Crop[] };
 const hectares = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 4 });
+
+function fieldOptions(fields: Field[]) {
+  const options = fields.map(field => {
+    const name = getFieldDisplayName(field);
+    return { field, name, label: `${name} · ${hectares.format(field.referenceArea)} га` };
+  });
+  function distinguishTies(detail: (field: Field) => string | undefined) {
+    const counts = new Map<string, number>();
+    for (const { label } of options) counts.set(label, (counts.get(label) ?? 0) + 1);
+    for (const option of options) {
+      if (counts.get(option.label) === 1) continue;
+      const suffix = detail(option.field);
+      if (suffix && suffix !== "—" && suffix !== option.name && !option.label.endsWith(` · ${suffix}`)) {
+        option.label += ` · ${suffix}`;
+      }
+    }
+  }
+  distinguishTies(f => f.notes?.split(/[\r\n;]/).map(line => line.trim())
+    .find(line => /^(?:бригада|участок|отделение)\s+\S/iu.test(line)));
+  distinguishTies(f => getFieldTechnicalKey({ name: getFieldMetadata(f)?.resolved_field_name }));
+  distinguishTies(getFieldTechnicalKey);
+  distinguishTies(f => `ID ${f.id}`);
+  return options;
+}
 
 export function SeasonPreparation({ harvestYear }: { harvestYear: string }) {
   const { profile, loading } = useAuth();
@@ -83,7 +107,7 @@ function Preparation({ year, company }: { year: number; company: string }) {
             if (dirty && !window.confirm("Отменить несохранённые изменения поля?")) return;
             setDirty(false); select(e.target.value);
           }}>
-          {draft.fields.map(f => <option key={f.id} value={f.id}>{getFieldDisplayName(f)}</option>)}
+          {fieldOptions(draft.fields).map(({field, label}) => <option key={field.id} value={field.id}>{label}</option>)}
         </select>
       </label>
       <FieldEditor key={field.id} field={field} crops={draft.crops} year={year} company={company}
