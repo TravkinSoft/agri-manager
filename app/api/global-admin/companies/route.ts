@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { omitHiddenPlatformCompanies } from "@/lib/platform/company-picker";
 import { getServiceClient } from "@/lib/supabase/service";
 import {
   SessionAuthError,
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
 
     const ownerIds = resolveContextOwnerIds(actor);
     const [companiesRes, contextRes] = await Promise.all([
-      supabase.from("companies").select("id,name").order("name", { ascending: true }).limit(2000),
+      supabase.from("companies").select("id,name").is("archived_at", null).order("name", { ascending: true }).limit(2000),
       supabase
         .from("global_admin_company_contexts")
         .select("company_id")
@@ -55,7 +56,10 @@ export async function GET(request: NextRequest) {
     }
 
     return NextResponse.json({
-      companies: (companiesRes.data || []).map((row) => ({
+      companies: omitHiddenPlatformCompanies(
+        companiesRes.data || [],
+        process.env.PLATFORM_COMPANY_PICKER_HIDDEN_IDS
+      ).map((row) => ({
         id: String(row.id),
         name: String(row.name || row.id),
       })),
